@@ -1,0 +1,562 @@
+<html>
+<head>
+
+<!-- ==========================================
+     TV Globo Brasília FFmpeg Converter
+     Autor: André Filipe Carvalho
+     Email: andre.fcarvalho@g.globo
+     Analista Plataforma Produção I
+     Plataforma de Produção - TV Globo Brasília
+========================================== -->
+
+<meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+<title>TV Globo Brasília FFmpeg Converter</title>
+
+<hta:application
+  id="app"
+  applicationname="TV Globo Brasília FFmpeg Converter"
+  border="thin"
+  borderstyle="normal"
+  caption="yes"
+  showintaskbar="yes"
+  singleinstance="yes"
+  sysmenu="yes"
+  maximizebutton="yes"
+  minimizebutton="yes"
+  scroll="no"
+  windowstate="normal"
+/>
+
+<script language="VBScript">
+' ==========================================
+' TV Globo Brasília FFmpeg Converter
+' Autor: André Filipe Carvalho
+' Email: andre.fcarvalho@g.globo
+' Analista Plataforma Produção I
+' Plataforma de Produção - TV Globo Brasília
+' ==========================================
+
+Dim shell, fso
+Dim basePath, batPath, processingFile, lastErrorFile, runningFile, entradaPath
+
+Set shell = CreateObject("WScript.Shell")
+Set fso = CreateObject("Scripting.FileSystemObject")
+
+Function El(id)
+  Set El = document.getElementById(id)
+End Function
+
+Sub Window_OnLoad
+  basePath = Replace(document.location.pathname, "/", "\")
+  If Left(basePath, 1) = "\" Then
+    basePath = Mid(basePath, 2)
+  End If
+
+  basePath = Replace(basePath, "TV Globo Brasília FFmpeg Converter.hta", "")
+  basePath = Replace(basePath, "TV Globo Brasilia FFmpeg Converter.hta", "")
+  basePath = Replace(basePath, "h264_launcher.hta", "")
+
+  batPath = basePath & "h264_watchfolder.bat"
+  processingFile = basePath & "processing.txt"
+  lastErrorFile = basePath & "last_error.txt"
+  runningFile = basePath & "running.txt"
+  entradaPath = basePath & "Converter"
+
+  On Error Resume Next
+  window.resizeTo 1280, 820
+  window.moveTo (screen.availWidth - 1280) \ 2, (screen.availHeight - 820) \ 2
+  On Error GoTo 0
+
+  UpdateStatus
+  window.setInterval "UpdateStatus", 2000
+End Sub
+
+Function ReadTextFile(path)
+  Dim txt
+  ReadTextFile = ""
+  If fso.FileExists(path) Then
+    Set txt = fso.OpenTextFile(path, 1, False)
+    ReadTextFile = Trim(txt.ReadAll)
+    txt.Close
+  End If
+End Function
+
+Function CountPendingFiles()
+  Dim folder
+  CountPendingFiles = 0
+  If fso.FolderExists(entradaPath) Then
+    Set folder = fso.GetFolder(entradaPath)
+    CountPendingFiles = folder.Files.Count
+  End If
+End Function
+
+Sub UpdateStatus()
+  Dim currentFile, lastError, pendingCount, running
+
+  currentFile = ReadTextFile(processingFile)
+  lastError = ReadTextFile(lastErrorFile)
+  running = fso.FileExists(runningFile)
+  pendingCount = CountPendingFiles()
+
+  If currentFile <> "" Then
+    El("statusBadge").className = "badge badge-processing"
+    El("statusBadge").innerText = "PROCESSANDO"
+    El("statusTitle").innerText = "Conversão em andamento"
+    El("statusDetail").innerText = currentFile
+  ElseIf running Then
+    El("statusBadge").className = "badge badge-waiting"
+    El("statusBadge").innerText = "AGUARDANDO"
+    El("statusTitle").innerText = "Watchfolder ativo"
+    El("statusDetail").innerText = "Monitorando a pasta Converter"
+  ElseIf lastError <> "" Then
+    El("statusBadge").className = "badge badge-error"
+    El("statusBadge").innerText = "ERRO"
+    El("statusTitle").innerText = "Último erro"
+    El("statusDetail").innerText = lastError
+  Else
+    El("statusBadge").className = "badge badge-idle"
+    El("statusBadge").innerText = "PARADO"
+    El("statusTitle").innerText = "Conversor ocioso"
+    El("statusDetail").innerText = "Aguardando"
+  End If
+
+  El("queueText").innerText = "Fila: " & pendingCount
+
+  If running Or currentFile <> "" Then
+    El("btnStart").Disabled = True
+    El("btnStop").Disabled = False
+  Else
+    El("btnStart").Disabled = False
+    El("btnStop").Disabled = True
+  End If
+End Sub
+
+Sub StartConversion()
+  If Not fso.FileExists(batPath) Then
+    MsgBox "BAT não encontrado:" & vbCrLf & batPath, 16, "Erro"
+    Exit Sub
+  End If
+
+  If fso.FileExists(runningFile) Then
+    UpdateStatus
+    Exit Sub
+  End If
+
+  shell.Run "cmd.exe /c """ & batPath & """", 0, False
+  UpdateStatus
+End Sub
+
+Sub StopConversion()
+  Dim wmi, procs, proc, query, cmdLine
+
+  Set wmi = GetObject("winmgmts:\\.\root\cimv2")
+  query = "SELECT * FROM Win32_Process WHERE Name='cmd.exe'"
+  Set procs = wmi.ExecQuery(query)
+
+  For Each proc In procs
+    On Error Resume Next
+    cmdLine = ""
+    cmdLine = proc.CommandLine
+    If InStr(LCase(cmdLine), "h264_watchfolder.bat") > 0 Then
+      proc.Terminate()
+    End If
+    On Error GoTo 0
+  Next
+
+  On Error Resume Next
+  If fso.FileExists(runningFile) Then fso.DeleteFile runningFile, True
+  If fso.FileExists(processingFile) Then fso.DeleteFile processingFile, True
+  On Error GoTo 0
+
+  UpdateStatus
+End Sub
+
+Sub OpenConverter()
+  OpenFolder "Converter"
+End Sub
+
+Sub OpenConvertido()
+  OpenFolder "Convertido"
+End Sub
+
+Sub OpenProcessados()
+  OpenFolder "Processados"
+End Sub
+
+Sub OpenErro()
+  OpenFolder "Erro"
+End Sub
+
+Sub OpenLogs()
+  OpenFolder "Logs"
+End Sub
+
+Sub OpenFolder(folderName)
+  Dim folderPath
+  folderPath = basePath & folderName
+  If fso.FolderExists(folderPath) Then
+    shell.Run "explorer.exe " & Chr(34) & folderPath & Chr(34), 1, False
+  Else
+    MsgBox "Pasta não encontrada:" & vbCrLf & folderPath, 48, "Aviso"
+  End If
+End Sub
+</script>
+
+<style>
+html, body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  font-family: Segoe UI, Arial, sans-serif;
+  background: #eef2f7;
+  color: #0f172a;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+.app-shell {
+  width: 100%;
+  height: 100%;
+  padding: 12px;
+}
+
+.main {
+  width: 100%;
+  height: 100%;
+  border: 1px solid #cfd8e3;
+  background: #f7f9fc;
+}
+
+.layout-table {
+  width: 100%;
+  height: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+
+.left-col {
+  width: 36%;
+  vertical-align: top;
+  background: #ffffff;
+  border-right: 1px solid #d7dee8;
+  padding: 28px;
+}
+
+.right-col {
+  width: 64%;
+  vertical-align: top;
+  padding: 20px;
+  background: #f3f6fa;
+  overflow: auto;
+}
+
+.title {
+  font-size: 27px;
+  line-height: 1.2;
+  font-weight: 800;
+  color: #0a265a;
+  margin: 0 0 8px 0;
+}
+
+.subtitle {
+  font-size: 16px;
+  color: #64748b;
+  margin: 0 0 24px 0;
+}
+
+.btn {
+  display: block;
+  width: 100%;
+  height: 50px;
+  margin-bottom: 12px;
+  border: 0;
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  filter: alpha(opacity=45);
+  cursor: default;
+}
+
+.btn-start {
+  background: #16934b;
+}
+
+.btn-stop {
+  background: #dc2626;
+}
+
+.mini-actions {
+  margin-top: 12px;
+  margin-bottom: 24px;
+}
+
+.mini-btn {
+  display: block;
+  width: 100%;
+  height: 38px;
+  margin-bottom: 8px;
+  border: 1px solid #cfd8e3;
+  background: #f8fafc;
+  color: #1e293b;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.status-box {
+  margin-top: 10px;
+  padding: 22px;
+  background: #f5f7fa;
+  border: 1px solid #dce3eb;
+}
+
+.badge {
+  display: inline-block;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  margin-bottom: 14px;
+}
+
+.badge-processing {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.badge-waiting {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.badge-error {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.badge-idle {
+  background: #e5e7eb;
+  color: #475569;
+}
+
+.status-title {
+  font-size: 18px;
+  font-weight: 800;
+  margin-bottom: 10px;
+  color: #0f172a;
+}
+
+.status-detail {
+  min-height: 42px;
+  font-size: 15px;
+  line-height: 1.4;
+  color: #334155;
+  margin-bottom: 12px;
+  word-wrap: break-word;
+}
+
+.queue {
+  font-size: 15px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.credit {
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.credit-label {
+  font-size: 13px;
+  color: #6b7280;
+  margin-bottom: 4px;
+}
+
+.credit-name {
+  font-size: 14px;
+  font-weight: 800;
+  color: #1d4ed8;
+  line-height: 1.4;
+}
+
+.section-box {
+  background: #ffffff;
+  border: 1px solid #dce3eb;
+  padding: 20px;
+  margin-bottom: 16px;
+}
+
+.section-title {
+  font-size: 21px;
+  font-weight: 800;
+  color: #0f172a;
+  margin: 0 0 14px 0;
+}
+
+.block-title {
+  font-size: 15px;
+  font-weight: 800;
+  color: #1e293b;
+  margin: 0 0 8px 0;
+}
+
+.intro {
+  font-size: 14px;
+  line-height: 1.6;
+  color: #334155;
+  margin: 0 0 16px 0;
+}
+
+.steps {
+  margin: 0 0 16px 0;
+  padding-left: 20px;
+  color: #334155;
+}
+
+.steps li {
+  margin-bottom: 8px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.chips {
+  line-height: 2.4;
+  margin-top: 10px;
+}
+
+.chip {
+  display: inline-block;
+  padding: 5px 10px;
+  margin: 0 6px 8px 0;
+  border: 1px solid #cfd8e3;
+  background: #ffffff;
+  font-size: 13px;
+  color: #1e293b;
+  font-weight: 700;
+}
+
+.obs {
+  margin-top: 14px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #334155;
+}
+
+.obs b {
+  color: #1d4ed8;
+}
+
+.footer-note {
+  background: #eef4fb;
+  border: 1px solid #d5e3f5;
+  padding: 14px 16px;
+  font-size: 13px;
+  color: #334155;
+}
+</style>
+
+</head>
+
+<body>
+  <div class="app-shell">
+    <div class="main">
+      <table class="layout-table">
+        <tr>
+          <td class="left-col">
+            <div class="title">TV Globo Brasília FFmpeg Converter</div>
+            <div class="subtitle">Conversão automática de vídeos</div>
+
+            <button class="btn btn-start" id="btnStart" onclick="StartConversion">Iniciar</button>
+            <button class="btn btn-stop" id="btnStop" onclick="StopConversion">Parar</button>
+
+            <div class="mini-actions">
+              <button class="mini-btn" onclick="OpenConverter">Abrir Converter</button>
+              <button class="mini-btn" onclick="OpenConvertido">Abrir Convertido</button>
+              <button class="mini-btn" onclick="OpenProcessados">Abrir Processados</button>
+              <button class="mini-btn" onclick="OpenErro">Abrir Erro</button>
+              <button class="mini-btn" onclick="OpenLogs">Abrir Logs</button>
+            </div>
+
+            <div class="status-box">
+              <div class="badge badge-idle" id="statusBadge">PARADO</div>
+              <div class="status-title" id="statusTitle">Conversor ocioso</div>
+              <div class="status-detail" id="statusDetail">Aguardando</div>
+              <div class="queue" id="queueText">Fila: 0</div>
+            </div>
+
+            <div class="credit">
+              <div class="credit-label">Desenvolvido pela</div>
+              <div class="credit-name">Plataforma de Produção TV Globo Brasília</div>
+            </div>
+          </td>
+
+          <td class="right-col">
+            <div class="section-box">
+              <div class="section-title">Sobre o programa</div>
+
+              <div class="block-title">Propósito do conversor</div>
+              <div class="intro">
+                Este conversor foi desenvolvido para padronizar mídias de diferentes formatos para o fluxo operacional de ingest da emissora, reduzindo incompatibilidades e facilitando o tratamento de materiais provenientes de diferentes origens.
+              </div>
+
+              <div class="block-title">Como usar operacionalmente</div>
+              <ol class="steps">
+                <li>Abra a aplicação e clique em <b>Iniciar</b>.</li>
+                <li>Coloque os arquivos na pasta <b>Converter</b>.</li>
+                <li>Aguarde o processamento automático.</li>
+                <li>Ao final, os arquivos convertidos estarão na pasta <b>Convertido</b> (originais em <b>Processados</b> e falhas em <b>Erro</b>).</li>
+              </ol>
+
+              <div class="block-title">Padrão de saída</div>
+              <div class="intro">
+                A ferramenta utiliza o <b>FFmpeg</b> como motor de processamento e suporta múltiplos formatos e codecs de origem — incluindo <b>ProRes, H.264 e H.265 (HEVC)</b> — realizando a transcodificação para um padrão único de saída. Isso garante uniformidade técnica entre materiais de diferentes origens e maior previsibilidade no fluxo operacional.
+              </div>
+
+              <div class="intro">
+                O arquivo gerado é um <b>MP4 codificado em H.264 (libx264)</b>, com resolução <b>1920x1080</b>, taxa de quadros <b>29.97 fps (30000/1001)</b>, pixel format <b>yuv420p</b> e amostragem <b>SAR 1:1</b>, assegurando consistência para ingestão e processamento posterior. O vídeo é gerado em <b>progressivo</b>, com <b>GOP fixo e keyframes regulares</b>, favorecendo estabilidade de leitura, navegação e tratamento nos sistemas seguintes.
+              </div>
+
+              <div class="intro" style="margin-bottom:0;">
+                O processamento inclui <b>normalização de escala com preservação de aspecto</b>, com aplicação automática de <b>letterbox/pillarbox</b>. No áudio, a ferramenta <b>preserva todas as trilhas e a quantidade original de canais da mídia de entrada, sem mixagem ou remapeamento</b>, mantendo a estrutura original sempre que compatível com o contêiner de saída. O output final é otimizado com <b>faststart (moov atom no início)</b>, resultando em arquivos padronizados, consistentes e prontos para ingestão em fluxos como <b>Vantage</b> e <b>Media Producer</b>.
+              </div>
+            </div>
+
+            <div class="section-box">
+              <div class="section-title">Formatos aceitos</div>
+
+              <div class="chips">
+                <span class="chip">.mp4</span>
+                <span class="chip">.mov</span>
+                <span class="chip">.avi</span>
+                <span class="chip">.mkv</span>
+                <span class="chip">.mxf</span>
+                <span class="chip">.mpg</span>
+                <span class="chip">.mpeg</span>
+                <span class="chip">.mts</span>
+                <span class="chip">.m2ts</span>
+                <span class="chip">.ts</span>
+                <span class="chip">.m4v</span>
+                <span class="chip">.wmv</span>
+                <span class="chip">.webm</span>
+              </div>
+
+              <div class="obs">
+                <b>Observação:</b> o processo utiliza o primeiro vídeo encontrado no arquivo e preserva todas as trilhas de áudio disponíveis.
+              </div>
+            </div>
+          </td>
+        </tr>
+      </table>
+    </div>
+  </div>
+</body>
+</html>
