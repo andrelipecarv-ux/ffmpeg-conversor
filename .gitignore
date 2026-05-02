@@ -1,0 +1,15 @@
+Converter/
+Convertido/
+Processados/
+Erro/
+Logs/
+ffmpeg/
+*.mp4
+*.mov
+*.mxf
+*.avi
+*.mkv
+*.log
+running.txt
+processing.txt
+last_error.txt
